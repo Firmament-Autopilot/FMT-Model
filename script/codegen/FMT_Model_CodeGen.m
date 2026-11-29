@@ -28,9 +28,10 @@ end
 
 fig = figure('Name','FMT Model Code Generation','NumberTitle','off', ...
     'MenuBar','none','ToolBar','none','Resize','on','Units','normalized', ...
-    'Position',[0.04 0.05 0.55 0.50],'CloseRequestFcn',@closeWindow);
+    'Position',[0.26 0.27 0.48 0.46],'Visible','off', ...
+    'CloseRequestFcn',@closeWindow);
 set(fig,'Color',get(0,'DefaultUicontrolBackgroundColor'));
-uicontrol(fig,'Style','text','String','FMT-Model Code Generation Tool', ...
+titleText = uicontrol(fig,'Style','text','String','FMT-Model Code Generation Tool', ...
     'FontSize',14,'FontWeight','bold','HorizontalAlignment','left', ...
     'Units','normalized','Position',[0.025 0.94 0.43 0.045]);
 
@@ -41,7 +42,7 @@ uicontrol(fig,'Style','text','String','VEHICLE', ...
     'HorizontalAlignment','left','Units','normalized','Position',[0.025 0.89 0.25 0.035]);
 vehicleText = uicontrol(fig,'Style','text','String',vehicle,'HorizontalAlignment','left', ...
     'Units','normalized','Position',[0.21 0.89 0.18 0.035]);
-uicontrol(fig,'Style','text','String','AIRFRAME', ...
+airframeLabel = uicontrol(fig,'Style','text','String','AIRFRAME', ...
     'HorizontalAlignment','left','Units','normalized','Position',[0.025 0.865 0.25 0.035]);
 airframeText = uicontrol(fig,'Style','text','String',airframe,'HorizontalAlignment','left', ...
     'Units','normalized','Position',[0.21 0.865 0.18 0.035]);
@@ -55,16 +56,17 @@ for k=1:numel(models)
         'Enable',onOff(~isempty(models(k).path)));
     uicontrol(fig,'Style','text','String',models(k).name,'HorizontalAlignment','left', ...
         'Units','normalized','Position',[0.085 y 0.12 0.045]);
-    if isempty(models(k).path), shown='Not found on MATLAB path'; else, shown=models(k).path; end
+    if isempty(models(k).path), shown='Not found on MATLAB path';
+    else, shown=shortenPath(models(k).path,64); end
     uicontrol(fig,'Style','text','String',shown,'HorizontalAlignment','left', ...
-        'Units','normalized','Position',[0.21 y 0.245 0.045]);
+        'TooltipString',models(k).path,'Units','normalized','Position',[0.21 y 0.275 0.06]);
 end
 
 uicontrol(fig,'Style','text','String','Code Generation and Deployment', 'FontWeight','bold', ...
     'HorizontalAlignment','left','Units','normalized','Position',[0.025 0.44 0.43 0.035]);
 copyCheck = uicontrol(fig,'Style','checkbox','String','Copy generated code to FMT-Firmware', ...
     'Value',settings.copyEnabled,'Units','normalized','Position',[0.035 0.39 0.40 0.04], ...
-    'Callback',@toggleDeploy);
+    'Callback',@updateDeploymentControls);
 firmwarerootLabel = uicontrol(fig,'Style','text','String','FMT-Firmware root','HorizontalAlignment','left', ...
     'Units','normalized','Position',[0.035 0.34 0.16 0.035]);
 firmwareEdit = uicontrol(fig,'Style','edit','String',settings.firmware, ...
@@ -78,15 +80,19 @@ targetLabel = uicontrol(fig,'Style','text','String','BSP Target folder', ...
 targetEdit = uicontrol(fig,'Style','edit','String',settings.target, ...
     'HorizontalAlignment','left','Units','normalized','Position',[0.20 0.28 0.28 0.04], ...
     'Enable','off');
-uicontrol(fig,'Style','text','String','Relative to firmware root; must contain SConstruct', ...
+targetHelp = uicontrol(fig,'Style','text','String','Relative to firmware root; must contain SConstruct', ...
     'HorizontalAlignment','left','Units','normalized','Position',[0.20 0.25 0.28 0.025], ...
-    'Enable','on');
+    'Enable',onOff(settings.compileEnabled));
 compileCheck = uicontrol(fig,'Style','checkbox','String','Build FMT-Firmware', ...
-    'Value',settings.compileEnabled,'Units','normalized','Position',[0.035 0.15 0.38 0.04], 'Callback',@toggleBuildFirmware);
+    'Value',settings.compileEnabled,'Units','normalized','Position',[0.035 0.15 0.38 0.04], ...
+    'Enable','on','Callback',@updateDeploymentControls);
 simLabel = uicontrol(fig,'Style','text','String','SIM Mode','HorizontalAlignment','left', ...
     'Units','normalized','Position',[0.035 0.09 0.10 0.035], 'Enable','off');
-simEdit = uicontrol(fig,'Style','edit','String',settings.simMode,'HorizontalAlignment','left', ...
-    'Units','normalized','Position',[0.14 0.09 0.10 0.04],'Enable','off');
+simModes={'None','SIH','HIL','Plant','VR'};
+simIndex=find(strcmp(simModes,settings.simMode),1);
+if isempty(simIndex), simIndex=1; end
+simPopup = uicontrol(fig,'Style','popupmenu','String',simModes,'Value',simIndex, ...
+    'Units','normalized','Position',[0.14 0.09 0.12 0.04],'Enable','off');
 jobsLabel = uicontrol(fig,'Style','text','String','Parallel jobs','HorizontalAlignment','left', ...
     'Units','normalized','Position',[0.27 0.09 0.12 0.035],'Enable','off');
 jobsEdit = uicontrol(fig,'Style','edit','String',settings.jobs,'HorizontalAlignment','left', ...
@@ -95,28 +101,39 @@ uicontrol(fig,'Style','text','String','Build output','FontWeight','bold', ...
     'HorizontalAlignment','left','Units','normalized','Position',[0.51 0.94 0.45 0.04]);
 logBox = uicontrol(fig,'Style','listbox','String',{'Ready. Verify the resolved models before building.'}, ...
     'Units','normalized','Position',[0.51 0.07 0.46 0.86],'Max',2,'Min',0);
-runButton = uicontrol(fig,'Style','pushbutton','String','Build', ...
+runButton = uicontrol(fig,'Style','pushbutton','String','Run', ...
     'FontWeight','bold','Units','normalized','Position',[0.27 0.025 0.10 0.045], ...
     'Callback',@runTask);
 uicontrol(fig,'Style','pushbutton','String','Close','Units','normalized', ...
     'Position',[0.38 0.025 0.10 0.045], ...
     'Callback',@closeWindow);
-if settings.copyEnabled, toggleDeploy(copyCheck,[]); end
-if settings.compileEnabled, toggleBuildFirmware(copyCheck,[]); end
+updateDeploymentControls();
+set(fig,'SizeChangedFcn',@resizeUI);
+set(fig,'Visible','on');
+resizeUI(fig,[]);
 
-    function toggleDeploy(src,~)
-        enabled = onOff(get(src,'Value'));
-        browseButton = findobj(fig,'Style','pushbutton','String','Browse...');
-        set(browseButton,'Enable',enabled);
-        set(targetLabel,'Enable',enabled); set(targetEdit,'Enable',enabled);
-        set(firmwarerootLabel,'Enable',enabled); set(firmwareEdit,'Enable',enabled);
-        refreshAirframe([],[]);
+    function resizeUI(~,~)
+        pixelSize=getpixelposition(fig);
+        scale=min(pixelSize(3)/1280,pixelSize(4)/760);
+        fontSize=max(8,min(12,round(10*scale)));
+        controls=findall(fig,'Type','uicontrol');
+        set(controls,'FontSize',fontSize);
+        set(titleText,'FontSize',min(16,fontSize+3));
     end
 
-    function toggleBuildFirmware(src,~)
-        enabled = onOff(get(src,'Value'));
-        set(simLabel,'Enable',enabled); set(simEdit,'Enable',enabled);
-        set(jobsLabel,'Enable',enabled); set(jobsEdit,'Enable',enabled); 
+    function updateDeploymentControls(varargin)
+        copyEnabled=get(copyCheck,'Value')~=0;
+        buildEnabled=get(compileCheck,'Value')~=0;
+        pathEnabled=onOff(copyEnabled || buildEnabled);
+        buildControlEnabled=onOff(buildEnabled);
+        browseButton=findobj(fig,'Style','pushbutton','String','Browse...');
+        set(browseButton,'Enable',pathEnabled);
+        set(firmwarerootLabel,'Enable',pathEnabled); set(firmwareEdit,'Enable',pathEnabled);
+        set(targetLabel,'Enable',buildControlEnabled); set(targetEdit,'Enable',buildControlEnabled);
+        set(targetHelp,'Enable',buildControlEnabled); set(airframeLabel,'Enable',buildControlEnabled);
+        set(airframeText,'Enable',buildControlEnabled);
+        set(simLabel,'Enable',buildControlEnabled); set(simPopup,'Enable',buildControlEnabled);
+        set(jobsLabel,'Enable',buildControlEnabled); set(jobsEdit,'Enable',buildControlEnabled);
         refreshAirframe([],[]);
     end
 
@@ -137,20 +154,41 @@ if settings.compileEnabled, toggleBuildFirmware(copyCheck,[]); end
         for modelIndex=1:numel(models)
             if get(models(modelIndex).check,'Value'), selected(end+1)=modelIndex; end %#ok<AGROW>
         end
-        if isempty(selected), errordlg('Select at least one model.','FMT Model'); return; end
+        doCopy=get(copyCheck,'Value')~=0;
+        doCompile=get(compileCheck,'Value')~=0;
+        if isempty(selected) && ~doCopy && ~doCompile
+            errordlg('Select at least one model or choose Copy or Build FMT-Firmware.', ...
+                'FMT Model'); return;
+        end
+        if isempty(selected) && doCopy
+            copySelection=find(arrayfun(@(model)~isempty(model.path),models));
+            if isempty(copySelection)
+                errordlg('No models are available on the MATLAB path to copy generated code for.', ...
+                    'FMT Model'); return;
+            end
+        else
+            copySelection=selected;
+        end
         for q=selected(:)'
             if isempty(models(q).path) || ~exist(models(q).path,'file')
                 errordlg(['Selected model is not on the current MATLAB path: ' models(q).name],'FMT Model'); return;
             end
         end
-        doCopy=get(copyCheck,'Value')~=0;
         fwRoot=strtrim(get(firmwareEdit,'String'));
-        doCompile=get(compileCheck,'Value')~=0;
+        if doCompile && ~doCopy
+            answer=questdlg(['Generated model code will not be copied to FMT-Firmware. ' ...
+                'Continue with the firmware build using the code already in the firmware tree?'], ...
+                'Build FMT-Firmware','Continue','Cancel','Cancel');
+            if ~strcmp(answer,'Continue'), return; end
+        end
+        if (doCopy || doCompile) && ~exist(fwRoot,'dir')
+            errordlg('Invalid FMT-Firmware root directory.','FMT Model'); return;
+        end
         if doCopy && ~exist(fullfile(fwRoot,'src','model'),'dir')
             errordlg('Invalid FMT-Firmware path: src/model not found.','FMT Model'); return;
         end
         if doCopy
-            for q=selected(:)'
+            for q=copySelection(:)'
                 map=models(q).target;
                 mappedDir=fullfile(fwRoot,'src','model',map{1},map{2},'lib');
                 if ~exist(mappedDir,'dir')
@@ -161,7 +199,8 @@ if settings.compileEnabled, toggleBuildFirmware(copyCheck,[]); end
         end
         if doCompile
             target=strtrim(get(targetEdit,'String'));
-            simMode=strtrim(get(simEdit,'String'));
+            simOptions=get(simPopup,'String');
+            simMode=simOptions{get(simPopup,'Value')};
             jobs=strtrim(get(jobsEdit,'String'));
             if isempty(regexp(target,'^[A-Za-z0-9_./\\-]+$','once')) || ...
                     isempty(regexp(simMode,'^[A-Za-z0-9_-]+$','once')) || ...
@@ -208,6 +247,19 @@ if settings.compileEnabled, toggleBuildFirmware(copyCheck,[]); end
                     appendLog(['Copied to ' destination]); drawnow;
                 end
             end
+            if doCopy && isempty(selected)
+                for q=copySelection(:)'
+                    [~,mdl]=fileparts(models(q).path);
+                    source=findCodeDirectory(buildRoot,mdl);
+                    if isempty(source)
+                        error('Generated code directory not found for %s. Build the model first.',mdl);
+                    end
+                    map=models(q).target;
+                    destination=fullfile(fwRoot,'src','model',map{1},map{2},'lib');
+                    copyGeneratedCode(source,destination);
+                    appendLog(['Copied existing generated code to ' destination]); drawnow;
+                end
+            end
             if doCompile
                 args={['-j' jobs],['--vehicle=' vehicle],['--airframe=' airframe],['--sim=' simMode]};
                 appendLog(['Running scons ' strjoin(args,' ') ' in ' targetPath]); drawnow;
@@ -226,11 +278,23 @@ if settings.compileEnabled, toggleBuildFirmware(copyCheck,[]); end
         old{end+1}=message; set(logBox,'String',old,'Value',numel(old)); drawnow;
     end
     function closeWindow(~,~)
+        simOptions=get(simPopup,'String');
+        selectedSimMode=simOptions{get(simPopup,'Value')};
         saveSettings(settingsDirectory,get(firmwareEdit,'String'),get(targetEdit,'String'), ...
-            get(simEdit,'String'),get(jobsEdit,'String'),get(copyCheck,'Value'), ...
+            selectedSimMode,get(jobsEdit,'String'),get(copyCheck,'Value'), ...
             get(compileCheck,'Value'));
         if ishghandle(fig), delete(fig); end
     end
+end
+
+function shortened=shortenPath(path,maxLength)
+if isempty(path)
+    shortened='Not found on MATLAB path';
+elseif numel(path)>maxLength
+    shortened=['...' path(end-maxLength+4:end)];
+else
+    shortened=path;
+end
 end
 
 function value=readWorkspaceValue(variableName)
