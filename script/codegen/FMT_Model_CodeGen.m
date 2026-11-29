@@ -7,6 +7,10 @@ root = fileparts(fileparts(scriptDirectory));
 buildRoot = fullfile(root,'build');
 settingsDirectory = fullfile(buildRoot,'fmt_model_codegen');
 settings = loadSettings(settingsDirectory,root);
+downloadProcess=[];
+downloadReader=[];
+downloadTimer=[];
+downloadStopping=false;
 if ~strcmpi(pwd, root)
     % Keep model-relative initialization scripts and project paths predictable.
     addpath(root);
@@ -82,7 +86,7 @@ targetEdit = uicontrol(fig,'Style','edit','String',settings.target, ...
     'Enable','off');
 targetHelp = uicontrol(fig,'Style','text','String','Relative to firmware root; must contain SConstruct', ...
     'HorizontalAlignment','left','Units','normalized','Position',[0.20 0.25 0.28 0.025], ...
-    'Enable',onOff(settings.compileEnabled));
+    'Enable','on');
 compileCheck = uicontrol(fig,'Style','checkbox','String','Build FMT-Firmware', ...
     'Value',settings.compileEnabled,'Units','normalized','Position',[0.035 0.15 0.38 0.04], ...
     'Enable','on','Callback',@updateDeploymentControls);
@@ -102,10 +106,13 @@ uicontrol(fig,'Style','text','String','Build output','FontWeight','bold', ...
 logBox = uicontrol(fig,'Style','listbox','String',{'Ready. Verify the resolved models before building.'}, ...
     'Units','normalized','Position',[0.51 0.07 0.46 0.86],'Max',2,'Min',0);
 runButton = uicontrol(fig,'Style','pushbutton','String','Run', ...
-    'FontWeight','bold','Units','normalized','Position',[0.27 0.025 0.10 0.045], ...
+    'FontWeight','bold','Units','normalized','Position',[0.12 0.025 0.10 0.045], ...
     'Callback',@runTask);
-uicontrol(fig,'Style','pushbutton','String','Close','Units','normalized', ...
-    'Position',[0.38 0.025 0.10 0.045], ...
+downloadButton = uicontrol(fig,'Style','pushbutton','String','Download', ...
+    'Units','normalized','Position',[0.24 0.025 0.13 0.045], ...
+    'Callback',@downloadAction);
+uicontrol(fig,'Style','pushbutton','String','Cancel','Units','normalized', ...
+    'Position',[0.39 0.025 0.10 0.045], ...
     'Callback',@closeWindow);
 updateDeploymentControls();
 set(fig,'SizeChangedFcn',@resizeUI);
@@ -122,19 +129,132 @@ resizeUI(fig,[]);
     end
 
     function updateDeploymentControls(varargin)
-        copyEnabled=get(copyCheck,'Value')~=0;
         buildEnabled=get(compileCheck,'Value')~=0;
-        pathEnabled=onOff(copyEnabled || buildEnabled);
         buildControlEnabled=onOff(buildEnabled);
         browseButton=findobj(fig,'Style','pushbutton','String','Browse...');
-        set(browseButton,'Enable',pathEnabled);
-        set(firmwarerootLabel,'Enable',pathEnabled); set(firmwareEdit,'Enable',pathEnabled);
-        set(targetLabel,'Enable',buildControlEnabled); set(targetEdit,'Enable',buildControlEnabled);
-        set(targetHelp,'Enable',buildControlEnabled); set(airframeLabel,'Enable',buildControlEnabled);
+        set(browseButton,'Enable','on');
+        set(firmwarerootLabel,'Enable','on'); set(firmwareEdit,'Enable','on');
+        set(targetLabel,'Enable','on'); set(targetEdit,'Enable','on');
+        set(targetHelp,'Enable','on'); set(airframeLabel,'Enable',buildControlEnabled);
         set(airframeText,'Enable',buildControlEnabled);
         set(simLabel,'Enable',buildControlEnabled); set(simPopup,'Enable',buildControlEnabled);
         set(jobsLabel,'Enable',buildControlEnabled); set(jobsEdit,'Enable',buildControlEnabled);
         refreshAirframe([],[]);
+    end
+
+    function downloadAction(~,~)
+        if ~isempty(downloadProcess)
+            if downloadProcess.isAlive()
+                requestDownloadStop();
+                return;
+            end
+            finishDownload(double(downloadProcess.exitValue()));
+        end
+        fwRoot=strtrim(get(firmwareEdit,'String'));
+        target=strtrim(get(targetEdit,'String'));
+        try
+            targetPath=resolveTargetPath(fwRoot,target);
+        catch err
+            errordlg(err.message,'FMT Model Download'); return;
+        end
+        if ~exist(fullfile(targetPath,'uploader.py'),'file')
+            errordlg(['uploader.py was not found in ' targetPath],'FMT Model Download'); return;
+        end
+        commandParts={'python','uploader.py'};
+        command=javaArray('java.lang.String',numel(commandParts));
+        for commandIndex=1:numel(commandParts)
+            command(commandIndex)=java.lang.String(commandParts{commandIndex});
+        end
+        builder=java.lang.ProcessBuilder(command);
+        builder.directory(java.io.File(targetPath));
+        builder.redirectErrorStream(true);
+        try
+            downloadProcess=builder.start();
+            downloadReader=java.io.BufferedReader( ...
+                java.io.InputStreamReader(downloadProcess.getInputStream()));
+        catch err
+            % If the process started but its output reader could not be
+            % created, do not leave an unmonitored uploader running.
+            if ~isempty(downloadProcess)
+                try
+                    if downloadProcess.isAlive(), downloadProcess.destroyForcibly(); end
+                catch
+                    try, downloadProcess.destroy(); catch, end
+                end
+            end
+            downloadProcess=[];
+            downloadReader=[];
+            errordlg(['Could not start python uploader.py: ' err.message], ...
+                'FMT Model Download');
+            return;
+        end
+        downloadStopping=false;
+        set(downloadButton,'String','Stop','Enable','on');
+        appendLog(['Starting python uploader.py in ' targetPath]); drawnow;
+        downloadTimer=timer('ExecutionMode','fixedSpacing','Period',0.2, ...
+            'BusyMode','drop','TimerFcn',@pollDownload);
+        start(downloadTimer);
+    end
+
+    function pollDownload(~,~)
+        if isempty(downloadProcess), finishDownload(-1); return; end
+        try
+            while downloadReader.ready()
+                outputLine=downloadReader.readLine();
+                if isempty(outputLine), break; end
+                appendLog(char(outputLine));
+            end
+            if ~downloadProcess.isAlive()
+                finishDownload(double(downloadProcess.exitValue()));
+            end
+        catch err
+            appendLog(['Download monitor error: ' err.message]);
+            requestDownloadStop();
+        end
+    end
+
+    function requestDownloadStop()
+        if isempty(downloadProcess), return; end
+        downloadStopping=true;
+        set(downloadButton,'String','Download','Enable','off');
+        appendLog('Stop requested for uploader.py.'); drawnow;
+        try
+            downloadProcess.destroyForcibly();
+        catch
+            downloadProcess.destroy();
+        end
+    end
+
+    function finishDownload(exitCode)
+        % Capture any output buffered after the process exits.
+        if ~isempty(downloadReader)
+            try
+                while downloadReader.ready()
+                    outputLine=downloadReader.readLine();
+                    if isempty(outputLine), break; end
+                    appendLog(char(outputLine));
+                end
+            catch
+            end
+        end
+        if downloadStopping
+            appendLog('uploader.py stopped.');
+        elseif exitCode==0
+            appendLog('uploader.py completed successfully.');
+        else
+            appendLog(sprintf('uploader.py exited with code %d.',exitCode));
+        end
+        if ~isempty(downloadReader)
+            try, downloadReader.close(); catch, end
+        end
+        downloadReader=[];
+        downloadProcess=[];
+        downloadStopping=false;
+        if ~isempty(downloadTimer) && isvalid(downloadTimer)
+            stop(downloadTimer); delete(downloadTimer);
+        end
+        downloadTimer=[];
+        if ishghandle(downloadButton), set(downloadButton,'String','Download','Enable','on'); end
     end
 
     function refreshAirframe(~,~)
@@ -278,6 +398,22 @@ resizeUI(fig,[]);
         old{end+1}=message; set(logBox,'String',old,'Value',numel(old)); drawnow;
     end
     function closeWindow(~,~)
+        if ~isempty(downloadTimer) && isvalid(downloadTimer)
+            stop(downloadTimer); delete(downloadTimer);
+        end
+        downloadTimer=[];
+        if ~isempty(downloadProcess)
+            try
+                if downloadProcess.isAlive(), downloadProcess.destroyForcibly(); end
+            catch
+                try, downloadProcess.destroy(); catch, end
+            end
+        end
+        if ~isempty(downloadReader)
+            try, downloadReader.close(); catch, end
+        end
+        downloadProcess=[];
+        downloadReader=[];
         simOptions=get(simPopup,'String');
         selectedSimMode=simOptions{get(simPopup,'Value')};
         saveSettings(settingsDirectory,get(firmwareEdit,'String'),get(targetEdit,'String'), ...
@@ -285,6 +421,31 @@ resizeUI(fig,[]);
             get(compileCheck,'Value'));
         if ishghandle(fig), delete(fig); end
     end
+end
+
+function targetPath=resolveTargetPath(firmwareRoot,target)
+if isempty(firmwareRoot) || ~exist(firmwareRoot,'dir')
+    error('Invalid FMT-Firmware root directory.');
+end
+if isempty(regexp(target,'^[A-Za-z0-9_./\\-]+$','once'))
+    error('Target folder contains unsupported characters.');
+end
+targetPath=fullfile(firmwareRoot,strrep(target,'/',filesep));
+firmwareCanonical=char(java.io.File(firmwareRoot).getCanonicalPath());
+targetCanonical=char(java.io.File(targetPath).getCanonicalPath());
+if ispc
+    targetIsInsideFirmware=strncmpi(targetCanonical,[firmwareCanonical filesep], ...
+        length(firmwareCanonical)+1);
+else
+    targetIsInsideFirmware=strncmp(targetCanonical,[firmwareCanonical filesep], ...
+        length(firmwareCanonical)+1);
+end
+if ~targetIsInsideFirmware
+    error('Target must be a relative path inside the FMT-Firmware root.');
+end
+if ~exist(fullfile(targetPath,'SConstruct'),'file')
+    error('SConstruct was not found in the selected target directory.');
+end
 end
 
 function shortened=shortenPath(path,maxLength)
