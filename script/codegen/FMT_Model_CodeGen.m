@@ -32,106 +32,268 @@ end
 
 fig = figure('Name','FMT Model Code Generation','NumberTitle','off', ...
     'MenuBar','none','ToolBar','none','Resize','on','Units','normalized', ...
-    'Position',[0.26 0.27 0.48 0.46],'Visible','off', ...
+    'Position',[0.14 0.10 0.72 0.80],'Visible','off', ...
     'CloseRequestFcn',@closeWindow);
-set(fig,'Color',get(0,'DefaultUicontrolBackgroundColor'));
-titleText = uicontrol(fig,'Style','text','String','FMT-Model Code Generation Tool', ...
-    'FontSize',14,'FontWeight','bold','HorizontalAlignment','left', ...
-    'Units','normalized','Position',[0.025 0.94 0.43 0.045]);
+set(fig,'Units','pixels','Color',get(0,'DefaultUicontrolBackgroundColor'));
+titleText = makeLabel('FMT-Model Code Generation Tool');
+set(titleText,'FontWeight','bold');
 
 vehicle = readWorkspaceValue('VEHICLE');
 airframe = readWorkspaceValue('AIRFRAME');
 
-uicontrol(fig,'Style','text','String','VEHICLE', ...
-    'HorizontalAlignment','left','Units','normalized','Position',[0.025 0.89 0.25 0.035]);
-vehicleText = uicontrol(fig,'Style','text','String',vehicle,'HorizontalAlignment','left', ...
-    'Units','normalized','Position',[0.21 0.89 0.18 0.035]);
-airframeLabel = uicontrol(fig,'Style','text','String','AIRFRAME', ...
-    'HorizontalAlignment','left','Units','normalized','Position',[0.025 0.865 0.25 0.035]);
-airframeText = uicontrol(fig,'Style','text','String',airframe,'HorizontalAlignment','left', ...
-    'Units','normalized','Position',[0.21 0.865 0.18 0.035]);
+vehicleLabel = makeLabel('VEHICLE');
+vehicleText = makeLabel(vehicle);
+airframeLabel = makeLabel('AIRFRAME');
+airframeText = makeLabel(airframe);
 
-uicontrol(fig,'Style','text','String','Select Models','FontWeight','bold', ...
-    'HorizontalAlignment','left','Units','normalized','Position',[0.025 0.83 0.43 0.035]);
+modelsHeading = makeLabel('Select Models');
+set(modelsHeading,'FontWeight','bold');
+pathLabels = gobjects(size(models));
 for k=1:numel(models)
-    y=0.77-(k-1)*0.075;
-    models(k).check=uicontrol(fig,'Style','checkbox','Value',~isempty(models(k).path), ...
-        'Units','normalized','Position',[0.035 y 0.045 0.045], ...
-        'Enable',onOff(~isempty(models(k).path)));
-    uicontrol(fig,'Style','text','String',models(k).name,'HorizontalAlignment','left', ...
-        'Units','normalized','Position',[0.085 y 0.12 0.045]);
-    if isempty(models(k).path), shown='Not found on MATLAB path';
-    else, shown=shortenPath(models(k).path,64); end
-    uicontrol(fig,'Style','text','String',shown,'HorizontalAlignment','left', ...
-        'TooltipString',models(k).path,'Units','normalized','Position',[0.21 y 0.275 0.06]);
+    models(k).check=uicontrol(fig,'Style','checkbox','String',models(k).name, ...
+        'Value',~isempty(models(k).path),'Enable',onOff(~isempty(models(k).path)));
+    pathLabels(k) = makeLabel('');
+    set(pathLabels(k),'TooltipString',models(k).path);
 end
 
-uicontrol(fig,'Style','text','String','Code Generation and Deployment', 'FontWeight','bold', ...
-    'HorizontalAlignment','left','Units','normalized','Position',[0.025 0.44 0.43 0.035]);
+deploymentHeading = makeLabel('Code Generation and Deployment');
+set(deploymentHeading,'FontWeight','bold');
 copyCheck = uicontrol(fig,'Style','checkbox','String','Copy generated code to FMT-Firmware', ...
-    'Value',settings.copyEnabled,'Units','normalized','Position',[0.035 0.39 0.40 0.04], ...
-    'Callback',@updateDeploymentControls);
-firmwarerootLabel = uicontrol(fig,'Style','text','String','FMT-Firmware root','HorizontalAlignment','left', ...
-    'Units','normalized','Position',[0.035 0.34 0.16 0.035]);
+    'Value',settings.copyEnabled,'Callback',@updateDeploymentControls);
+firmwarerootLabel = makeLabel('FMT-Firmware root');
 firmwareEdit = uicontrol(fig,'Style','edit','String',settings.firmware, ...
-    'HorizontalAlignment','left','Units','normalized','Position',[0.20 0.34 0.21 0.04],'Enable','off');
-uicontrol(fig,'Style','pushbutton','String','Browse...','Units','normalized', ...
-    'Position',[0.415 0.34 0.065 0.04], ...
+    'HorizontalAlignment','left','Enable','off');
+browseButton = uicontrol(fig,'Style','pushbutton','String','Browse...', ...
     'Enable','off','Callback',@browseFirmware);
-targetLabel = uicontrol(fig,'Style','text','String','BSP Target folder', ...
-    'HorizontalAlignment','left','Units','normalized','Position',[0.035 0.28 0.16 0.035], ...
-    'Enable','off');
+targetLabel = makeLabel('BSP Target folder');
 targetEdit = uicontrol(fig,'Style','edit','String',settings.target, ...
-    'HorizontalAlignment','left','Units','normalized','Position',[0.20 0.28 0.28 0.04], ...
-    'Enable','off');
-targetHelp = uicontrol(fig,'Style','text','String','Relative to firmware root; must contain SConstruct', ...
-    'HorizontalAlignment','left','Units','normalized','Position',[0.20 0.25 0.28 0.025], ...
-    'Enable','on');
+    'HorizontalAlignment','left','Enable','off');
+targetHelp = makeLabel('Relative to firmware root; must contain SConstruct');
 compileCheck = uicontrol(fig,'Style','checkbox','String','Build FMT-Firmware', ...
-    'Value',settings.compileEnabled,'Units','normalized','Position',[0.035 0.15 0.38 0.04], ...
-    'Enable','on','Callback',@updateDeploymentControls);
-simLabel = uicontrol(fig,'Style','text','String','SIM Mode','HorizontalAlignment','left', ...
-    'Units','normalized','Position',[0.035 0.09 0.10 0.035], 'Enable','off');
+    'Value',settings.compileEnabled,'Callback',@updateDeploymentControls);
+simLabel = makeLabel('SIM Mode');
 simModes={'None','SIH','HIL','Plant','VR'};
 simIndex=find(strcmp(simModes,settings.simMode),1);
 if isempty(simIndex), simIndex=1; end
 simPopup = uicontrol(fig,'Style','popupmenu','String',simModes,'Value',simIndex, ...
-    'Units','normalized','Position',[0.14 0.09 0.12 0.04],'Enable','off');
-jobsLabel = uicontrol(fig,'Style','text','String','Parallel jobs','HorizontalAlignment','left', ...
-    'Units','normalized','Position',[0.27 0.09 0.12 0.035],'Enable','off');
+    'Enable','off');
+jobsLabel = makeLabel('Parallel jobs');
 jobsEdit = uicontrol(fig,'Style','edit','String',settings.jobs,'HorizontalAlignment','left', ...
-    'Units','normalized','Position',[0.39 0.09 0.09 0.04],'Enable','off');
-uicontrol(fig,'Style','text','String','Build output','FontWeight','bold', ...
-    'HorizontalAlignment','left','Units','normalized','Position',[0.51 0.94 0.45 0.04]);
+    'Enable','off');
+outputHeading = makeLabel('Build output');
+set(outputHeading,'FontWeight','bold');
 logBox = uicontrol(fig,'Style','listbox','String',{'Ready. Verify the resolved models before building.'}, ...
-    'Units','normalized','Position',[0.51 0.07 0.46 0.86],'Max',2,'Min',0);
+    'Max',2,'Min',0);
 runButton = uicontrol(fig,'Style','pushbutton','String','Run', ...
-    'FontWeight','bold','Units','normalized','Position',[0.12 0.025 0.10 0.045], ...
-    'Callback',@runTask);
+    'FontWeight','bold','Callback',@runTask);
 downloadButton = uicontrol(fig,'Style','pushbutton','String','Download', ...
-    'Units','normalized','Position',[0.24 0.025 0.13 0.045], ...
     'Callback',@downloadAction);
-uicontrol(fig,'Style','pushbutton','String','Cancel','Units','normalized', ...
-    'Position',[0.39 0.025 0.10 0.045], ...
-    'Callback',@closeWindow);
+cancelButton = uicontrol(fig,'Style','pushbutton','String','Cancel','Callback',@closeWindow);
+textMeasure = makeLabel('');
+set(textMeasure,'Visible','off');
+set(findall(fig,'Type','uicontrol'),'Units','pixels','FontUnits','points','FontSize',10);
+set(titleText,'FontSize',13);
 updateDeploymentControls();
+resizeUI(fig,[]);
 set(fig,'SizeChangedFcn',@resizeUI);
 set(fig,'Visible','on');
-resizeUI(fig,[]);
+
+    function handle = makeLabel(value)
+        handle = uicontrol(fig,'Style','text','String',value,'HorizontalAlignment','left');
+    end
 
     function resizeUI(~,~)
-        pixelSize=getpixelposition(fig);
-        scale=min(pixelSize(3)/1280,pixelSize(4)/760);
-        fontSize=max(8,min(12,round(10*scale)));
-        controls=findall(fig,'Type','uicontrol');
-        set(controls,'FontSize',fontSize);
-        set(titleText,'FontSize',min(16,fontSize+3));
+        margin = 12;
+        gap = 4;
+        sectionGap = 10;
+        textPadding = 8;
+        verticalPadding = 4;
+        checkboxWidth = 26;
+        simWidth = 86;
+        jobsWidth = 72;
+
+        set(textMeasure,'String','Ag');
+        singleLineExtent = get(textMeasure,'Extent');
+        labelHeight = ceil(singleLineExtent(4)) + verticalPadding;
+        modelCheckHeight = max(20,labelHeight-2*verticalPadding);
+        set(textMeasure,'String',sprintf('Ag\nAg'));
+        twoLineExtent = get(textMeasure,'Extent');
+        pathHeight = max(labelHeight,ceil(twoLineExtent(4)) + verticalPadding);
+        titleExtent = get(titleText,'Extent');
+        titleHeight = ceil(titleExtent(4)) + verticalPadding;
+        controlHeight = max(26,labelHeight+2);
+        popupHeight = min(controlHeight,max(20,ceil(singleLineExtent(4))));
+        popupOffset = floor((controlHeight-popupHeight)/2);
+        % Static text starts at the top of its control, while inputs center their text.
+        lineHeight = twoLineExtent(4) - singleLineExtent(4);
+        fieldLabelHeight = ceil(singleLineExtent(4)) + 1;
+        fieldLabelOffset = max(1-gap,floor((controlHeight+lineHeight)/2)-fieldLabelHeight);
+
+        infoWidth = max(labelWidth(vehicleLabel),labelWidth(airframeLabel)) + textPadding;
+        modelCheckWidth = checkboxWidth + max(arrayfun(@labelWidth,[models.check])) + textPadding;
+        modelPathOffset = modelCheckWidth + gap;
+        fieldLabelWidth = max(labelWidth(firmwarerootLabel),labelWidth(targetLabel)) + textPadding;
+        browseWidth = max(80,labelWidth(browseButton)+2*textPadding);
+        simLabelWidth = labelWidth(simLabel) + textPadding;
+        jobsLabelWidth = labelWidth(jobsLabel) + textPadding;
+        buttonWidths = [80 max(100,measuredWidth('Download')+3*textPadding) 80];
+        footerWidth = sum(buttonWidths) + 2*gap;
+
+        minLeftWidth = max([labelWidth(titleText)+textPadding, ...
+            infoWidth+gap+measuredWidth('Not available')+textPadding, ...
+            modelPathOffset+240, labelWidth(deploymentHeading)+textPadding, ...
+            labelWidth(copyCheck)+checkboxWidth+textPadding, ...
+            labelWidth(compileCheck)+checkboxWidth+textPadding, ...
+            fieldLabelWidth+130+browseWidth+2*gap, labelWidth(targetHelp)+textPadding, ...
+            simLabelWidth+simWidth+jobsLabelWidth+jobsWidth+4*gap, footerWidth]);
+        minRightWidth = max(270,labelWidth(outputHeading)+textPadding);
+
+        headerHeights = [titleHeight labelHeight labelHeight labelHeight];
+        modelHeights = repmat(pathHeight,1,numel(models));
+        deploymentHeights = [labelHeight controlHeight controlHeight controlHeight ...
+            labelHeight controlHeight controlHeight];
+        rowHeights = [headerHeights modelHeights deploymentHeights];
+        rowGaps = gap*ones(size(rowHeights));
+        rowGaps(3) = sectionGap;
+        rowGaps(numel(headerHeights)+numel(models)) = sectionGap;
+        rowGaps(end) = sectionGap;
+        minWidth = 2*margin + minLeftWidth + sectionGap + minRightWidth;
+        minHeight = 2*margin + sum(rowHeights+rowGaps) + controlHeight;
+
+        window = get(fig,'Position');
+        windowSize = max(window(3:4),[minWidth minHeight]);
+        if any(window(3:4) < windowSize)
+            window(2) = window(2) + window(4) - windowSize(2);
+            window(3:4) = windowSize;
+            set(fig,'Position',window);
+        end
+
+        left = margin;
+        leftWidth = minLeftWidth + floor((windowSize(1)-minWidth)/2);
+        right = left + leftWidth + sectionGap;
+        rightWidth = windowSize(1) - right - margin;
+        rowBottoms = windowSize(2) - margin - cumsum(rowHeights+[0 rowGaps(1:end-1)]);
+        headerY = rowBottoms(1:numel(headerHeights));
+        modelY = rowBottoms(numel(headerHeights)+(1:numel(models)));
+        deploymentY = rowBottoms(end-numel(deploymentHeights)+1:end);
+
+        set(titleText,'Position',[left headerY(1) leftWidth titleHeight]);
+        valueX = left + infoWidth + gap;
+        valueWidth = leftWidth - infoWidth - gap;
+        set(vehicleLabel,'Position',[left headerY(2) infoWidth labelHeight]);
+        set(vehicleText,'Position',[valueX headerY(2) valueWidth labelHeight]);
+        set(airframeLabel,'Position',[left headerY(3) infoWidth labelHeight]);
+        set(airframeText,'Position',[valueX headerY(3) valueWidth labelHeight]);
+        set(modelsHeading,'Position',[left headerY(4) leftWidth labelHeight]);
+
+        pathX = left + modelPathOffset;
+        pathWidth = leftWidth - modelPathOffset;
+        for modelIndex = 1:numel(models)
+            checkY = modelY(modelIndex) + pathHeight - modelCheckHeight;
+            set(models(modelIndex).check,'Position',[left checkY modelCheckWidth modelCheckHeight]);
+            pathLabel = pathLabels(modelIndex);
+            previousPosition = get(pathLabel,'Position');
+            set(pathLabel,'Position',[pathX modelY(modelIndex) pathWidth pathHeight]);
+            if previousPosition(3) ~= pathWidth
+                set(pathLabel,'String',formatModelPath(models(modelIndex).path,pathWidth-textPadding));
+            end
+        end
+
+        set(deploymentHeading,'Position',[left deploymentY(1) leftWidth labelHeight]);
+        set(copyCheck,'Position',[left deploymentY(2) leftWidth controlHeight]);
+        fieldX = left + fieldLabelWidth + gap;
+        fieldWidth = leftWidth - fieldLabelWidth - gap;
+        set(firmwarerootLabel,'Position', ...
+            [left deploymentY(3)+fieldLabelOffset fieldLabelWidth fieldLabelHeight]);
+        set(firmwareEdit,'Position',[fieldX deploymentY(3) fieldWidth-browseWidth-gap controlHeight]);
+        set(browseButton,'Position',[left+leftWidth-browseWidth deploymentY(3) browseWidth controlHeight]);
+        set(targetLabel,'Position', ...
+            [left deploymentY(4)+fieldLabelOffset fieldLabelWidth fieldLabelHeight]);
+        set(targetEdit,'Position',[fieldX deploymentY(4) fieldWidth controlHeight]);
+        set(targetHelp,'Position',[left deploymentY(5) leftWidth labelHeight]);
+        set(compileCheck,'Position',[left deploymentY(6) leftWidth controlHeight]);
+
+        simX = left + simLabelWidth + gap;
+        jobsLabelX = simX + simWidth + 2*gap;
+        jobsX = jobsLabelX + jobsLabelWidth + gap;
+        set(simLabel,'Position',[left deploymentY(7)+fieldLabelOffset simLabelWidth fieldLabelHeight]);
+        set(simPopup,'Position',[simX deploymentY(7)+popupOffset simWidth popupHeight]);
+        set(jobsLabel,'Position',[jobsLabelX deploymentY(7)+fieldLabelOffset jobsLabelWidth fieldLabelHeight]);
+        set(jobsEdit,'Position',[jobsX deploymentY(7) jobsWidth controlHeight]);
+
+        logTop = headerY(1) - gap;
+        set(outputHeading,'Position',[right headerY(1)+titleHeight-labelHeight rightWidth labelHeight]);
+        set(logBox,'Position',[right margin rightWidth logTop-margin]);
+        buttons = [runButton downloadButton cancelButton];
+        buttonX = left + floor((leftWidth-footerWidth)/2);
+        for buttonIndex = 1:numel(buttons)
+            set(buttons(buttonIndex),'Position',[buttonX margin buttonWidths(buttonIndex) controlHeight]);
+            buttonX = buttonX + buttonWidths(buttonIndex) + gap;
+        end
+    end
+
+    function width = labelWidth(control)
+        extent = get(control,'Extent');
+        width = ceil(extent(3));
+    end
+
+    function width = measuredWidth(value)
+        set(textMeasure,'String',value);
+        width = labelWidth(textMeasure);
+    end
+
+    function shown = formatModelPath(path,maxWidth)
+        if isempty(path)
+            shown = 'Not found on MATLAB path';
+            return;
+        end
+        shown = path;
+        if measuredWidth(path) <= maxWidth
+            return;
+        end
+
+        firstLine = fitPathLine(path,maxWidth,false);
+        secondLine = path(numel(firstLine)+1:end);
+        needsEllipsis = measuredWidth(secondLine) > maxWidth;
+        % Break at a directory boundary if it fits or the middle is omitted.
+        separator = find(firstLine=='\' | firstLine=='/',1,'last');
+        if ~isempty(separator) && (needsEllipsis || measuredWidth(path(separator+1:end)) <= maxWidth)
+            firstLine = path(1:separator);
+            secondLine = path(separator+1:end);
+        end
+        if needsEllipsis
+            secondLine = fitPathLine(secondLine,maxWidth,true);
+            separator = find(secondLine=='\' | secondLine=='/',1,'first');
+            if ~isempty(separator)
+                secondLine = ['...' secondLine(separator:end)];
+            end
+        end
+        shown = sprintf('%s\n%s',firstLine,secondLine);
+    end
+
+    function line = fitPathLine(path,maxWidth,keepEnd)
+        low = 0;
+        high = numel(path);
+        line = '';
+        while low <= high
+            count = floor((low+high)/2);
+            if keepEnd
+                candidate = ['...' path(end-count+1:end)];
+            else
+                candidate = path(1:count);
+            end
+            if measuredWidth(candidate) <= maxWidth
+                line = candidate;
+                low = count+1;
+            else
+                high = count-1;
+            end
+        end
     end
 
     function updateDeploymentControls(varargin)
         buildEnabled=get(compileCheck,'Value')~=0;
         buildControlEnabled=onOff(buildEnabled);
-        browseButton=findobj(fig,'Style','pushbutton','String','Browse...');
         set(browseButton,'Enable','on');
         set(firmwarerootLabel,'Enable','on'); set(firmwareEdit,'Enable','on');
         set(targetLabel,'Enable','on'); set(targetEdit,'Enable','on');
@@ -445,16 +607,6 @@ if ~targetIsInsideFirmware
 end
 if ~exist(fullfile(targetPath,'SConstruct'),'file')
     error('SConstruct was not found in the selected target directory.');
-end
-end
-
-function shortened=shortenPath(path,maxLength)
-if isempty(path)
-    shortened='Not found on MATLAB path';
-elseif numel(path)>maxLength
-    shortened=['...' path(end-maxLength+4:end)];
-else
-    shortened=path;
 end
 end
 
