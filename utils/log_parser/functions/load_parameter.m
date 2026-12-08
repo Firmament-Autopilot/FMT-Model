@@ -37,4 +37,4 @@ for k = 1:row
 end
 
 % Load Airframe parameter
-AIRFRAME = get_param_val(LogHeader.param_group_list, 'CONTROL', 'AIRFRAME');
+AIRFRAME = get_param_val(LogHeader.param_group_list, 'SYSTEM', 'AIRFRAME');
